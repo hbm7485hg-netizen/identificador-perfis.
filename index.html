@@ -53,7 +53,7 @@
   #camTop .t{color:#fff;font-size:15px;flex:1;text-align:center}
   .cbtn{background:#0008;color:#fff;border:1px solid #fff5;border-radius:22px;min-width:44px;height:44px;padding:0 14px;font-size:15px;cursor:pointer}
   .cbtn.on{background:#ffd54f;color:#000;border-color:#ffd54f}
-  #guide{position:absolute;z-index:1;left:50%;top:46%;transform:translate(-50%,-50%);width:88vw;max-width:720px;aspect-ratio:4/3;max-height:62vh;border-radius:12px;box-shadow:0 0 0 100vmax #0007}
+  #guide{position:absolute;z-index:1;left:50%;top:46%;transform:translate(-50%,-50%);width:min(88vw,60vh);aspect-ratio:1/1;border-radius:12px;box-shadow:0 0 0 100vmax #0007}
   #guide i{position:absolute;width:34px;height:34px;border:4px solid #fff}
   #guide i:nth-child(1){left:-2px;top:-2px;border-right:0;border-bottom:0;border-top-left-radius:12px}
   #guide i:nth-child(2){right:-2px;top:-2px;border-left:0;border-bottom:0;border-top-right-radius:12px}
@@ -67,6 +67,11 @@
   #shutter:active{transform:scale(.94)}
   #shutter:disabled{opacity:.6}
   #zoomBox{display:flex;align-items:center;gap:8px;color:#fff;font-size:13px}
+  #liveTag{position:absolute;left:50%;bottom:calc(100% + 10px);transform:translateX(-50%);width:max-content;max-width:88vw;text-align:center;background:#000b;color:#fff;border-radius:20px;padding:8px 16px;font-size:16px;font-weight:600;border:2px solid #fff4;transition:background .2s,border-color .2s}
+  #liveTag.good{background:#1e8449;border-color:#7dcea0}
+  #liveTag.mid{background:#b9770e;border-color:#f5cba7}
+  #liveSil{position:absolute;right:6px;bottom:6px;width:72px;height:72px;background:#fffe;border-radius:6px;image-rendering:pixelated}
+  #guide.lock i{border-color:#58d68d}
   #flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:60;transition:opacity .25s}
   @media(max-width:760px){ .grid2 .card:last-child{order:-1} main{padding:10px} }
 </style>
@@ -74,8 +79,8 @@
 <body>
 <div id="camView" class="hidden">
   <video id="camVideo" playsinline muted autoplay></video>
-  <div id="guide"><i></i><i></i><i></i><i></i><b></b></div>
-  <div id="camTop"><button class="cbtn" id="camClose" aria-label="Fechar câmera">✕</button><span class="t">Encaixe a alma do perfil na moldura</span><button class="cbtn hidden" id="camTorch">Luz</button></div>
+  <div id="guide"><i></i><i></i><i></i><i></i><b></b><div id="liveTag">Procurando perfil…</div><canvas id="liveSil" width="100" height="100"></canvas></div>
+  <div id="camTop"><button class="cbtn" id="camClose" aria-label="Fechar câmera">✕</button><span class="t">Encaixe a alma do perfil na moldura</span><button class="cbtn on" id="camAuto" title="Captura automática">Auto</button><button class="cbtn hidden" id="camTorch">Luz</button></div>
   <div id="camBottom">
     <div class="tip" id="camTip">Segure firme, de frente para a ponta cortada. Fundo escuro ajuda.</div>
     <div id="zoomBox" class="hidden">zoom <input type="range" id="camZoom" min="1" max="3" step="0.1" value="1"></div>
@@ -237,7 +242,11 @@
       const px = []; let t = false; lab[s] = 1; stack.push(s);
       while (stack.length) { const p = stack.pop(); px.push(p); const x = p % w, y = (p / w) | 0; if (touch(x, y)) t = true;
         for (const q of [p - 1, p + 1, p - w, p + w]) if (q >= 0 && q < w * h && thick[q] && !lab[q] && Math.abs((q % w) - x) <= 1) { lab[q] = 1; stack.push(q); } }
-      if (!t) for (const p of px) lab[p] = 2; // grosso no meio: mantém
+      let bx0 = w, by0 = h, bx1 = 0, by1 = 0;
+      for (const p of px) { const x = p % w, y = (p / w) | 0; if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y; }
+      const fill = px.length / ((bx1 - bx0 + 1) * (by1 - by0 + 1));
+      const solid = fill > 0.45 && px.length > 30 * r * r; // mancha sólida (mesa, mão), não parede de perfil
+      if (!t || !solid) for (const p of px) lab[p] = 2; // mantém
     }
     const kill = new Uint8Array(w * h); for (let i = 0; i < w * h; i++) kill[i] = lab[i] === 1 ? 1 : 0;
     const big = dilate(kill, w, h, r + 2);
@@ -428,11 +437,11 @@
   }
 
   // distância simétrica entre dois descritores (menor = mais parecido)
-  function distance(a, b) {
+  function distance(a, b, R = 2) {
     if (!a.pts.length || !b.pts.length) return Infinity;
     const trunc = 12;
     let best = Infinity;
-    for (let sy = -2; sy <= 2; sy++) for (let sx = -2; sx <= 2; sx++) {
+    for (let sy = -R; sy <= R; sy++) for (let sx = -R; sx <= R; sx++) {
       let s1 = 0, s2 = 0;
       for (const p of a.pts) { const x = p % N + sx, y = ((p / N) | 0) + sy; s1 += (x < 0 || y < 0 || x >= N || y >= N) ? trunc : Math.min(trunc, b.dt[y * N + x]); }
       for (const p of b.pts) { const x = p % N - sx, y = ((p / N) | 0) - sy; s2 += (x < 0 || y < 0 || x >= N || y >= N) ? trunc : Math.min(trunc, a.dt[y * N + x]); }
@@ -443,13 +452,24 @@
     return best + 6 * asp;
   }
 
-  // gera descritores nas 8 orientações para a consulta
+  // gera descritores nas 8 orientações: calcula uma vez e gira as grades (8x mais rápido)
+  function tGrid(a, k, flip) {
+    const o = new a.constructor(N * N);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      let X = flip ? N - 1 - x : x, Y = y;
+      for (let i = 0; i < k; i++) { const nx = N - 1 - Y, ny = X; X = nx; Y = ny; }
+      o[Y * N + X] = a[y * N + x];
+    }
+    return o;
+  }
   function describeAllOrientations(mask, w, h, allowFlip = true) {
+    const d0 = describe(mask, w, h); if (!d0) return [];
     const out = [];
     for (const flip of allowFlip ? [false, true] : [false]) for (let k = 0; k < 4; k++) {
-      const t = transform(mask, w, h, k, flip);
-      const d = describe(t.m, t.w, t.h);
-      if (d) out.push({ k, flip, d });
+      if (!k && !flip) { out.push({ k, flip, d: d0 }); continue; }
+      const skel = tGrid(d0.skel, k, flip), pts = [];
+      for (let i = 0; i < N * N; i++) if (skel[i]) pts.push(i);
+      out.push({ k, flip, d: { grid: tGrid(d0.grid, k, flip), skel, pts, dt: tGrid(d0.dt, k, flip), aspect: k % 2 ? 1 / d0.aspect : d0.aspect } });
     }
     return out;
   }
@@ -468,25 +488,64 @@
     return largestComponent(m, w, h);
   }
 
-  // refs: [{code, desc, mm}] ; opts: {allowFlip, mm}  mm = maior medida externa medida na peça
+  // refs: [{code, desc, mm}] (pode haver vários exemplos por código) ; opts: {allowFlip, mm}
   function match(mask, w, h, refs, opts = {}) {
     if (typeof opts === 'boolean') opts = { allowFlip: opts };
     const allowFlip = opts.allowFlip !== false;
     const d = deskew(mask, w, h);
     const qs = describeAllOrientations(d.m, d.w, d.h, allowFlip);
-    const res = refs.map(r => {
+    if (!qs.length) return [];
+    // etapa 1: grosseira (sem deslocamento), descartando proporções muito diferentes
+    const cand = [];
+    for (const r of refs) {
       let best = { s: Infinity };
-      for (const q of qs) { const s = distance(q.d, r.desc); if (s < best.s) best = { s, k: q.k, flip: q.flip }; }
-      let s = best.s;
-      if (opts.mm > 0 && r.mm > 0) s += 25 * Math.max(0, Math.abs(Math.log(opts.mm / r.mm)) - 0.012);
-      return { code: r.code, score: s, rot: best.k * 90, flip: best.flip };
-    }).sort((a, b) => a.score - b.score);
-    return res;
+      for (const q of qs) {
+        if (Math.abs(Math.log(q.d.aspect / r.desc.aspect)) > 0.45) continue;
+        const s = distance(q.d, r.desc, 0); if (s < best.s) best = { s, q };
+      }
+      if (best.s === Infinity) for (const q of qs) { const s = distance(q.d, r.desc, 0); if (s < best.s) best = { s, q }; }
+      cand.push({ r, ...best });
+    }
+    // etapa 2: refinamento com deslocamento ±2 só nas melhores orientações / candidatos
+    cand.sort((a, b) => a.s - b.s);
+    const lim = cand[Math.min(cand.length - 1, 5)].s + 1.5;
+    const perCode = {};
+    for (const c of cand) {
+      let s = c.s, k = c.q.k, flip = c.q.flip;
+      if (c.s <= lim) {
+        for (const q of qs) {
+          if (Math.abs(Math.log(q.d.aspect / c.r.desc.aspect)) > 0.45 && q !== c.q) continue;
+          const s2 = distance(q.d, c.r.desc, 2); if (s2 < s) { s = s2; k = q.k; flip = q.flip; }
+        }
+      }
+      if (opts.mm > 0 && c.r.mm > 0) s += 25 * Math.max(0, Math.abs(Math.log(opts.mm / c.r.mm)) - 0.012);
+      const code = c.r.code;
+      if (!perCode[code] || s < perCode[code].score) perCode[code] = { code, score: s, rot: k * 90, flip, learned: !!c.r.learned };
+    }
+    return Object.values(perCode).sort((a, b) => a.score - b.score);
   }
+  // reconstrói descritor a partir da grade salva (exemplos aprendidos)
+  function describeGrid(grid, aspect) {
+    const sk = prune(skeleton(grid, N, N), N, N, 4);
+    const pts = []; for (let i = 0; i < N * N; i++) if (sk[i]) pts.push(i);
+    return { grid, skel: sk, pts, dt: distTransform(sk, N, N), aspect };
+  }
+  // descritor da consulta já na orientação que casou com um código (para aprender)
+  function describeOriented(mask, w, h, k, flip) {
+    const d = deskew(mask, w, h); const t = transform(d.m, d.w, d.h, k / 90, flip);
+    return describe(t.m, t.w, t.h);
+  }
+
   // descritor de referência (também endireitado)
   function describeRef(mask, w, h) { const d = deskew(mask, w, h); return describe(d.m, d.w, d.h); }
 
-  root.ProfileRecog = { N, extract, describe, describeRef, deskew, match, distance, transform, normalize, skeleton };
+  function touchesBorder(m, w, h) {
+    let n = 0;
+    for (let x = 0; x < w; x++) n += m[x] + m[(h - 1) * w + x];
+    for (let y = 0; y < h; y++) n += m[y * w] + m[y * w + w - 1];
+    return n;
+  }
+  root.ProfileRecog = { touchesBorder, N, extract, describe, describeRef, describeGrid, describeOriented, deskew, match, distance, transform, normalize, skeleton };
   if (typeof module !== 'undefined') module.exports = root.ProfileRecog;
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -517,6 +576,7 @@ async function buildRef(code, src, mode, builtin, mm){
 async function init(){
   for (const b of BUILTIN) { const r = await buildRef(b.code,b.src,'drawing',true,b.mm); if(r) refs.push(r); }
   for (const c of store(true)) { try{ const r = await buildRef(c.code,c.src,c.mode,false,c.mm); if(r) refs.push(r);}catch(e){} }
+  loadLearned();
   renderCat();
 }
 
@@ -527,14 +587,39 @@ function drawGrid(canvas, grid, skel){
     if(s){im.data[k]=192;im.data[k+1]=57;im.data[k+2]=43;} else {const v=on?40:255; im.data[k]=im.data[k+1]=im.data[k+2]=v;} im.data[k+3]=255; }
   x.putImageData(im,0,0);
 }
+// ---------- aprendizado com fotos reais ----------
+const LKEY='perfis_aprendidos';
+function lGet(){ try{ return JSON.parse(localStorage.getItem(LKEY)||'[]'); }catch(e){ return []; } }
+function lSet(v){ try{ localStorage.setItem(LKEY, JSON.stringify(v)); return true; }catch(e){ return false; } }
+function packGrid(g){ const b=new Uint8Array(Math.ceil(g.length/8)); for(let i=0;i<g.length;i++) if(g[i]) b[i>>3]|=1<<(i&7); let s=''; for(const x of b) s+=String.fromCharCode(x); return btoa(s); }
+function unpackGrid(s){ const raw=atob(s), g=new Uint8Array(N*N); for(let i=0;i<N*N;i++) g[i]=(raw.charCodeAt(i>>3)>>(i&7))&1; return g; }
+function loadLearned(){
+  refs=refs.filter(r=>!r.learned);
+  for(const e of lGet()){ const base=refs.find(r=>r.code===e.code); if(!base) continue;
+    try{ refs.push({code:e.code, src:base.src, mm:base.mm, learned:true, desc:R.describeGrid(unpackGrid(e.g), e.a)}); }catch(_){} }
+}
+function learnedCount(code){ return lGet().filter(e=>e.code===code).length; }
+function learn(code){
+  const L=window._last; if(!L) return;
+  const r=L.byCode[code]; const rot=r?r.rot:0, flip=r?r.flip:false;
+  const d=R.describeOriented(L.m,L.w,L.h,rot,flip); if(!d) return;
+  let all=lGet(); all.push({code, g:packGrid(d.grid), a:d.aspect, t:Date.now()});
+  const mine=all.filter(e=>e.code===code); if(mine.length>20){ const drop=mine[0]; all=all.filter(e=>e!==drop); }
+  const ok=lSet(all); loadLearned(); renderCat();
+  $('learnBox').innerHTML = ok ? `<span class="tag" style="background:#e8f6ee;color:#1e8449">Aprendido ✓ — ${learnedCount(code)} foto(s) real(is) de ${code} salvas neste aparelho</span>`
+    : '<span class="tag warn">Não foi possível salvar neste navegador.</span>';
+}
+
 function renderCat(){
-  $('catN').textContent=refs.length; const el=$('cat'); el.innerHTML='';
-  refs.forEach((r,idx)=>{
+  const base=refs.filter(r=>!r.learned); $('catN').textContent=base.length; const el=$('cat'); el.innerHTML='';
+  base.forEach((r)=>{ const idx=refs.indexOf(r); const nl=learnedCount(r.code);
     const d=document.createElement('div'); d.className='it';
     d.innerHTML=`<img src="${r.src}" alt=""><div class="c"><span>${r.code}${r.mm?` <small style="color:#66707a;font-weight:400">${String(r.mm).replace(".",",")} mm</small>`:""}</span><canvas title="silhueta usada na comparação"></canvas></div>`+
+      (nl?`<div class="hint" style="margin-top:2px">${nl} foto(s) aprendida(s) <button class="x" data-unlearn="1">apagar</button></div>`:'')+
       (r.builtin?'':`<button class="x">remover</button>`);
     drawGrid(d.querySelector('canvas'), r.desc.grid, r.desc.skel);
-    if(!r.builtin) d.querySelector('.x').onclick=()=>{ refs.splice(idx,1); store(false, refs.filter(q=>!q.builtin).map(({code,src,mode,mm})=>({code,src,mode,mm}))); renderCat(); };
+    const ub=d.querySelector('[data-unlearn]'); if(ub) ub.onclick=()=>{ lSet(lGet().filter(e=>e.code!==r.code)); loadLearned(); renderCat(); };
+    if(!r.builtin) d.querySelector('.x:not([data-unlearn])').onclick=()=>{ refs.splice(idx,1); store(false, refs.filter(q=>!q.builtin).map(({code,src,mode,mm})=>({code,src,mode,mm}))); renderCat(); };
     el.appendChild(d);
   });
 }
@@ -588,15 +673,51 @@ async function startCam(){
   try{
     stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
     const v=$('camVideo'); v.srcObject=stream; await v.play();
-    $('camView').classList.remove('hidden'); document.body.style.overflow='hidden';
+    $('camView').classList.remove('hidden'); document.body.style.overflow='hidden'; startLive();
     track=stream.getVideoTracks()[0]; torchOn=false; $('camTorch').classList.remove('on');
     let cap={}; try{ cap=track.getCapabilities?track.getCapabilities():{}; }catch(e){}
     $('camTorch').classList.toggle('hidden', !cap.torch);
     if(cap.zoom){ const z=$('camZoom'); z.min=cap.zoom.min; z.max=Math.min(cap.zoom.max,5); z.step=cap.zoom.step||0.1; z.value=cap.zoom.min; $('zoomBox').classList.remove('hidden'); } else $('zoomBox').classList.add('hidden');
   }catch(err){ stopCam(); camErro(err); }
 }
-function stopCam(){ if(stream){stream.getTracks().forEach(t=>t.stop()); stream=null; track=null;} $('camView').classList.add('hidden'); document.body.style.overflow=''; }
+function stopCam(){ liveOn=false; if(stream){stream.getTracks().forEach(t=>t.stop()); stream=null; track=null;} $('camView').classList.add('hidden'); document.body.style.overflow=''; }
 $('btnCam').onclick=startCam; $('camClose').onclick=stopCam;
+// ---------- reconhecimento ao vivo ----------
+let liveOn=false, autoCap=true, streak={code:null,n:0}, liveBusy=false;
+const liveCv=document.createElement('canvas');
+$('camAuto').onclick=()=>{ autoCap=!autoCap; $('camAuto').classList.toggle('on',autoCap); };
+function startLive(){ liveOn=true; streak={code:null,n:0}; $('guide').classList.remove('lock'); setLive('Procurando perfil…',''); setTimeout(liveTick,400); }
+function setLive(txt,cls){ const e=$('liveTag'); e.textContent=txt; e.className=cls||''; }
+function liveTick(){
+  if(!liveOn) return;
+  const v=$('camVideo');
+  if(v.videoWidth && !liveBusy && !$('shutter').disabled){
+    liveBusy=true;
+    try{
+      const gc=guideCrop(), sc=Math.min(1,360/Math.max(gc.w,gc.h));
+      liveCv.width=Math.round(gc.w*sc); liveCv.height=Math.round(gc.h*sc);
+      const x=liveCv.getContext('2d',{willReadFrequently:true}); x.drawImage(v,gc.x,gc.y,gc.w,gc.h,0,0,liveCv.width,liveCv.height);
+      const px=x.getImageData(0,0,liveCv.width,liveCv.height).data;
+      const m=R.extract(px,liveCv.width,liveCv.height,{mode:'photo',polarity:$('pol').value,offset:+$('off').value});
+      const dk=R.deskew(m,liveCv.width,liveCv.height), d=R.describe(dk.m,dk.w,dk.h);
+      if(!d||d.pts.length<15){ setLive('Procurando perfil…',''); streak={code:null,n:0}; $('liveSil').getContext('2d').clearRect(0,0,N,N); }
+      else{
+        drawGrid($('liveSil'),d.grid,d.skel);
+        if(R.touchesBorder(m,liveCv.width,liveCv.height)>4){ setLive('Afaste um pouco — a peça inteira na moldura','mid'); streak={code:null,n:0}; liveBusy=false; setTimeout(liveTick,220); return; }
+        const res=R.match(m,liveCv.width,liveCv.height,refs,{allowFlip:$('flip').checked,mm:parseMm($('mm').value)});
+        const b=res[0], s=Math.round(100*Math.exp(-b.score/2.5)), gap=res[1]?res[1].score-b.score:99;
+        const sure = s>=55 && gap>=0.5;
+        if(b.code===streak.code && sure) streak.n++; else streak={code:sure?b.code:null,n:sure?1:0};
+        if(sure) setLive(`${b.code} · ${s}%${autoCap?'  '+'●'.repeat(Math.min(3,streak.n)):''}`, 'good');
+        else if(s>=45) setLive(gap<0.5?`${b.code} ou ${res[1].code}?`:`${b.code}? · ${s}%`, 'mid');
+        else setLive('Aproxime / centralize a peça','');
+        if(autoCap && streak.n>=3){ $('guide').classList.add('lock'); try{navigator.vibrate&&navigator.vibrate(80);}catch(e){} liveBusy=false; $('shutter').click(); return; }
+      }
+    }catch(e){ console.error('live',e); }
+    liveBusy=false;
+  }
+  setTimeout(liveTick,220);
+}
 $('camGal').onclick=()=>{ stopCam(); $('galIn').click(); };
 $('camTorch').onclick=async()=>{ try{ torchOn=!torchOn; await track.applyConstraints({advanced:[{torch:torchOn}]}); $('camTorch').classList.toggle('on',torchOn); }catch(e){} };
 $('camZoom').oninput=e=>{ try{ track.applyConstraints({advanced:[{zoom:+e.target.value}]}); }catch(_){} };
@@ -644,8 +765,10 @@ function analyze(){
     const m=R.extract(p.data,p.w,p.h,{mode:$('mode').value,polarity:$('pol').value,offset:+$('off').value});
     const dsk=R.deskew(m,p.w,p.h); const d=R.describe(dsk.m,dsk.w,dsk.h);
     if(!d||d.pts.length<10) continue;
-    used++; lastD=lastD||d;
-    for(const r of R.match(m,p.w,p.h,refs,opts)){ tot[r.code]=(tot[r.code]||0)+r.score; if(!rot[r.code]) rot[r.code]=r; }
+    used++; const first=!lastD; lastD=lastD||d;
+    const mr=R.match(m,p.w,p.h,refs,opts);
+    if(first){ const byCode={}; for(const r of mr) byCode[r.code]=r; window._last={m,w:p.w,h:p.h,byCode}; }
+    for(const r of mr){ tot[r.code]=(tot[r.code]||0)+r.score; if(!rot[r.code]) rot[r.code]=r; }
   }
   const pv=$('preview');
   if(!used){ pv.getContext('2d').clearRect(0,0,N,N); $('results').innerHTML='<p class="hint">Não encontrei um perfil na imagem. Recorte a peça, troque "O perfil aparece" ou mexa no limiar.</p>'; return; }
@@ -662,8 +785,14 @@ function analyze(){
   } else tag='<span class="tag" style="background:#e8f6ee;color:#1e8449">identificação segura</span>';
   $('results').innerHTML = res.map((r,i)=>{ const ref=refs.find(q=>q.code===r.code); const s=sim(r.score);
     return `<div class="res ${i===0?'top':''}"><img src="${ref.src}" alt=""><div><div class="code">${r.code}</div>
-      <div class="hint" style="margin:2px 0">${s}% semelhante${ref.mm?` · ${String(ref.mm).replace('.',',')} mm`:''}${r.rot||r.flip?` · girado ${r.rot}°${r.flip?' e espelhado':''}`:''}</div>
-      <div class="bar"><i style="width:${s}%"></i></div></div></div>`; }).join('') + `<div style="margin-top:6px">${tag}</div>` + (used>1?`<p class="hint">Resultado combinado de ${used} quadros.</p>`:'');
+      <div class="hint" style="margin:2px 0">${s}% semelhante${ref.mm?` · ${String(ref.mm).replace('.',',')} mm`:''}${r.learned?' · pela foto aprendida':''}${r.rot||r.flip?` · girado ${r.rot}°${r.flip?' e espelhado':''}`:''}</div>
+      <div class="bar"><i style="width:${s}%"></i></div></div></div>`; }).join('') + `<div style="margin-top:6px">${tag}</div>` + (used>1?`<p class="hint">Resultado combinado de ${used} quadros.</p>`:'')
+    + `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)"><div class="hint" style="margin:0 0 6px">Está certo? Confirmar ou corrigir ensina o app com fotos reais.</div>
+       <div class="row"><button class="btn" id="btnOk" style="background:#1e8449">✔ Sim, é ${best.code}</button>
+       <select id="fixSel"><option value="">Não, é outro…</option>${[...new Set(refs.filter(r=>!r.learned).map(r=>r.code))].filter(c=>c!==best.code).map(c=>`<option>${c}</option>`).join('')}</select></div>
+       <div id="learnBox" style="margin-top:6px"></div></div>`;
+  $('btnOk').onclick=()=>learn(best.code);
+  $('fixSel').onchange=e=>{ if(e.target.value) learn(e.target.value); };
 }
 ['mm'].forEach(id=>$(id).addEventListener('input',()=>{ clearTimeout(window._t2); window._t2=setTimeout(analyze,300); }));
 
