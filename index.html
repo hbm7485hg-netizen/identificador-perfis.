@@ -47,9 +47,42 @@
   .hidden{display:none!important}
   #preview{width:200px;height:200px;image-rendering:pixelated;border:1px solid var(--line);border-radius:6px;background:#fff}
   input[type=range]{width:160px}
+  #camView{position:fixed;inset:0;background:#000;z-index:50;display:flex;flex-direction:column}
+  #camView video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  #camTop{position:relative;z-index:2;display:flex;align-items:center;gap:8px;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;background:linear-gradient(#000a,#0000)}
+  #camTop .t{color:#fff;font-size:15px;flex:1;text-align:center}
+  .cbtn{background:#0008;color:#fff;border:1px solid #fff5;border-radius:22px;min-width:44px;height:44px;padding:0 14px;font-size:15px;cursor:pointer}
+  .cbtn.on{background:#ffd54f;color:#000;border-color:#ffd54f}
+  #guide{position:absolute;z-index:1;left:50%;top:46%;transform:translate(-50%,-50%);width:88vw;max-width:720px;aspect-ratio:4/3;max-height:62vh;border-radius:12px;box-shadow:0 0 0 100vmax #0007}
+  #guide i{position:absolute;width:34px;height:34px;border:4px solid #fff}
+  #guide i:nth-child(1){left:-2px;top:-2px;border-right:0;border-bottom:0;border-top-left-radius:12px}
+  #guide i:nth-child(2){right:-2px;top:-2px;border-left:0;border-bottom:0;border-top-right-radius:12px}
+  #guide i:nth-child(3){left:-2px;bottom:-2px;border-right:0;border-top:0;border-bottom-left-radius:12px}
+  #guide i:nth-child(4){right:-2px;bottom:-2px;border-left:0;border-top:0;border-bottom-right-radius:12px}
+  #guide b{position:absolute;left:50%;top:50%;width:22px;height:22px;transform:translate(-50%,-50%);border:2px solid #fff8;border-radius:50%}
+  #camBottom{position:absolute;z-index:2;left:0;right:0;bottom:0;padding:14px 16px calc(22px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:12px;background:linear-gradient(#0000,#000b)}
+  #camBottom .tip{color:#fffd;font-size:14px;text-align:center}
+  #camBottom .row2{display:flex;align-items:center;justify-content:center;gap:28px;width:100%}
+  #shutter{width:78px;height:78px;border-radius:50%;background:#fff;border:6px solid #fff6;background-clip:padding-box;cursor:pointer;box-shadow:0 0 0 3px #fff}
+  #shutter:active{transform:scale(.94)}
+  #shutter:disabled{opacity:.6}
+  #zoomBox{display:flex;align-items:center;gap:8px;color:#fff;font-size:13px}
+  #flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:60;transition:opacity .25s}
+  @media(max-width:760px){ .grid2 .card:last-child{order:-1} main{padding:10px} }
 </style>
 </head>
 <body>
+<div id="camView" class="hidden">
+  <video id="camVideo" playsinline muted autoplay></video>
+  <div id="guide"><i></i><i></i><i></i><i></i><b></b></div>
+  <div id="camTop"><button class="cbtn" id="camClose" aria-label="Fechar câmera">✕</button><span class="t">Encaixe a alma do perfil na moldura</span><button class="cbtn hidden" id="camTorch">Luz</button></div>
+  <div id="camBottom">
+    <div class="tip" id="camTip">Segure firme, de frente para a ponta cortada. Fundo escuro ajuda.</div>
+    <div id="zoomBox" class="hidden">zoom <input type="range" id="camZoom" min="1" max="3" step="0.1" value="1"></div>
+    <div class="row2"><button class="cbtn" id="camGal">Galeria</button><button id="shutter" aria-label="Capturar"></button><span style="width:76px"></span></div>
+  </div>
+</div>
+<div id="flash"></div>
 <header>
   <h1>Identificador de Perfis</h1>
   <nav><button id="tabId" class="on">Identificar</button><button id="tabCat">Catálogo</button></nav>
@@ -59,8 +92,6 @@
   <div class="card">
     <div class="row">
       <button type="button" class="btn" id="btnCam" style="font-size:16px;padding:14px 22px">🎥 Câmera ao vivo</button>
-      <button type="button" class="btn red hidden" id="btnSnap" style="font-size:16px;padding:14px 22px">Capturar</button>
-      <button type="button" class="btn sec hidden" id="btnStop">Fechar câmera</button>
       <button type="button" class="btn sec" id="btnFoto">📷 Tirar foto</button>
       <button type="button" class="btn sec" id="btnGal">Escolher da galeria</button>
       <input type="file" id="fileIn" accept="image/*" capture="environment" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
@@ -536,13 +567,6 @@ async function setSource(canvasOrImg, keepFrames){
   const sc=Math.min(1,1200/Math.max(w0,h0)); p.width=Math.round(w0*sc); p.height=Math.round(h0*sc); p.getContext('2d').drawImage(canvasOrImg,0,0,p.width,p.height);
   srcImg=p; crop=null; if(!keepFrames) frames=null; showCanvas(); drawStage(); analyze();
 }
-$('btnCam').onclick=startCam; $('btnStop').onclick=stopCam;
-$('btnSnap').onclick=async()=>{
-  const v=$('video'), list=[]; $('btnSnap').disabled=true; $('btnSnap').textContent='Capturando…';
-  for(let i=0;i<5;i++){ const c=document.createElement('canvas'); const sc=Math.min(1,1200/Math.max(v.videoWidth,v.videoHeight)); c.width=Math.round(v.videoWidth*sc); c.height=Math.round(v.videoHeight*sc); c.getContext('2d').drawImage(v,0,0,c.width,c.height); list.push(c); await new Promise(r=>setTimeout(r,180)); }
-  $('btnSnap').disabled=false; $('btnSnap').textContent='Capturar';
-  frames=list; setSource(list[2], true); stopCam();
-};
 $('btnFoto').onclick=()=>$('fileIn').click();
 $('btnGal').onclick=()=>$('galIn').click();
 $('galIn').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; const img=await loadImg(await fileToDataURL(f)); setSource(img); e.target.value=''; };
@@ -558,15 +582,44 @@ function camErro(err){
   else if(n==='NotReadableError') m='A câmera está em uso por outro app. Feche os outros apps e recarregue.';
   camMsg(m+'<br>Enquanto isso, use "📷 Tirar foto".');
 }
+let track=null, torchOn=false;
 async function startCam(){
   if(!window.isSecureContext||!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){ camErro({name:''}); return; }
   try{
-    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280}}});
-    const v=$('video'); v.srcObject=stream; await v.play(); v.classList.remove('hidden'); cv.classList.add('hidden'); $('emptyHint').classList.add('hidden');
-    $('btnSnap').classList.remove('hidden'); $('btnStop').classList.remove('hidden'); $('btnCam').classList.add('hidden');
-  }catch(err){ camErro(err); }
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
+    const v=$('camVideo'); v.srcObject=stream; await v.play();
+    $('camView').classList.remove('hidden'); document.body.style.overflow='hidden';
+    track=stream.getVideoTracks()[0]; torchOn=false; $('camTorch').classList.remove('on');
+    let cap={}; try{ cap=track.getCapabilities?track.getCapabilities():{}; }catch(e){}
+    $('camTorch').classList.toggle('hidden', !cap.torch);
+    if(cap.zoom){ const z=$('camZoom'); z.min=cap.zoom.min; z.max=Math.min(cap.zoom.max,5); z.step=cap.zoom.step||0.1; z.value=cap.zoom.min; $('zoomBox').classList.remove('hidden'); } else $('zoomBox').classList.add('hidden');
+  }catch(err){ stopCam(); camErro(err); }
 }
-function stopCam(){ if(stream){stream.getTracks().forEach(t=>t.stop()); stream=null;} $('btnSnap').classList.add('hidden'); $('btnStop').classList.add('hidden'); $('btnCam').classList.remove('hidden'); $('video').classList.add('hidden'); if(srcImg) cv.classList.remove('hidden'); else $('emptyHint').classList.remove('hidden'); }
+function stopCam(){ if(stream){stream.getTracks().forEach(t=>t.stop()); stream=null; track=null;} $('camView').classList.add('hidden'); document.body.style.overflow=''; }
+$('btnCam').onclick=startCam; $('camClose').onclick=stopCam;
+$('camGal').onclick=()=>{ stopCam(); $('galIn').click(); };
+$('camTorch').onclick=async()=>{ try{ torchOn=!torchOn; await track.applyConstraints({advanced:[{torch:torchOn}]}); $('camTorch').classList.toggle('on',torchOn); }catch(e){} };
+$('camZoom').oninput=e=>{ try{ track.applyConstraints({advanced:[{zoom:+e.target.value}]}); }catch(_){} };
+// recorte da moldura em coordenadas do vídeo (object-fit: cover)
+function guideCrop(){
+  const v=$('camVideo'), g=$('guide').getBoundingClientRect(), r=v.getBoundingClientRect();
+  const VW=v.videoWidth, VH=v.videoHeight, s=Math.max(r.width/VW, r.height/VH);
+  const ox=(r.width-VW*s)/2, oy=(r.height-VH*s)/2;
+  let x=(g.left-r.left-ox)/s, y=(g.top-r.top-oy)/s, w=g.width/s, h=g.height/s;
+  x=Math.max(0,x); y=Math.max(0,y); w=Math.min(VW-x,w); h=Math.min(VH-y,h);
+  return {x,y,w,h};
+}
+$('shutter').onclick=async()=>{
+  const v=$('camVideo'); if(!v.videoWidth) return;
+  const b=$('shutter'); b.disabled=true; $('camTip').textContent='Segure… capturando';
+  const fl=$('flash'); fl.style.opacity=.7; setTimeout(()=>fl.style.opacity=0,120);
+  const gc=guideCrop(), list=[];
+  for(let i=0;i<5;i++){ const c=document.createElement('canvas'); const sc=Math.min(1,1200/Math.max(gc.w,gc.h)); c.width=Math.round(gc.w*sc); c.height=Math.round(gc.h*sc); c.getContext('2d').drawImage(v,gc.x,gc.y,gc.w,gc.h,0,0,c.width,c.height); list.push(c); await new Promise(r=>setTimeout(r,150)); }
+  b.disabled=false; $('camTip').textContent='Segure firme, de frente para a ponta cortada. Fundo escuro ajuda.';
+  stopCam(); frames=list; await setSource(list[2], true);
+  $('btnCam').textContent='🎥 Nova foto';
+  $('results').scrollIntoView({behavior:'smooth',block:'start'});
+};
 
 
 // recorte por arraste
